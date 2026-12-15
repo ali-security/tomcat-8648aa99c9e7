@@ -58,8 +58,13 @@ public class SimpleServerAuthContext implements ServerAuthContext {
 
     @Override
     public AuthStatus secureResponse(MessageInfo messageInfo, Subject serviceSubject) throws AuthException {
-        ServerAuthModule module = modules.get(((Integer) messageInfo.getMap().get("moduleIndex")).intValue());
-        return module.secureResponse(messageInfo, serviceSubject);
+        Object moduleIndex = messageInfo.getMap().get("moduleIndex");
+        if (moduleIndex instanceof Integer) {
+            ServerAuthModule module = modules.get(((Integer) moduleIndex).intValue());
+            return module.secureResponse(messageInfo, serviceSubject);
+        }
+        // No module successfully validated the request
+        return AuthStatus.SEND_FAILURE;
     }
 
 
