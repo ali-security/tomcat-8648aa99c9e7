@@ -114,7 +114,12 @@ class Http2UpgradeHandler extends AbstractStream implements InternalHttpUpgradeH
      */
     protected final ConnectionSettingsLocal localSettings;
 
-    private HpackDecoder hpackDecoder;
+    /*
+     * Lazily created but may be accessed from both the connection's parser thread and container threads (via
+     * replaceStream()) so creation must be thread-safe.
+     */
+    private volatile HpackDecoder hpackDecoder;
+    private final Object hpackDecoderLock = new Object();
     private HpackEncoder hpackEncoder;
 
     private final ConcurrentNavigableMap<Integer,AbstractNonZeroStream> streams = new ConcurrentSkipListMap<>();
@@ -1542,10 +1547,17 @@ class Http2UpgradeHandler extends AbstractStream implements InternalHttpUpgradeH
 
     @Override
     public HpackDecoder getHpackDecoder() {
-        if (hpackDecoder == null) {
-            hpackDecoder = new HpackDecoder(localSettings.getHeaderTableSize());
+        HpackDecoder result = hpackDecoder;
+        if (result == null) {
+            synchronized (hpackDecoderLock) {
+                result = hpackDecoder;
+                if (result == null) {
+                    result = new HpackDecoder(localSettings.getHeaderTableSize());
+                    hpackDecoder = result;
+                }
+            }
         }
-        return hpackDecoder;
+        return result;
     }
 
 
@@ -1924,6 +1936,7 @@ class Http2UpgradeHandler extends AbstractStream implements InternalHttpUpgradeH
                 log.trace(sm.getString("upgradeHandler.replace.first", getConnectionId(), original.getIdAsString()));
             }
             streams.put(original.getIdentifier(), replacement);
+            getHpackDecoder().compareAndSetHeaderEmitter((Stream) current, HEADER_SINK);
         } else {
             if (log.isTraceEnabled()) {
                 log.trace(
