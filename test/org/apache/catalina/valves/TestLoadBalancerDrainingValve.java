@@ -51,6 +51,7 @@ public class TestLoadBalancerDrainingValve {
         String[] jkActivations = new String[] { "ACT", "DIS" };
         Boolean[] booleans = new Boolean[] { Boolean.TRUE, Boolean.FALSE };
         String[] queryStrings = new String[] { null, "foo=bar" };
+        String[] leadingSlashesValues = new String[] { "", "/", "//", "/\\", "\\/", "//\\\\", "\\\\" };
 
         List<Object[]> parameterSets = new ArrayList<>();
         for (String jkActivation : jkActivations) {
@@ -61,8 +62,13 @@ public class TestLoadBalancerDrainingValve {
                     for (String queryString : queryStrings) {
                         for (Boolean secureRequest : booleans) {
                             for (Boolean secureSessionConfig : booleans) {
-                                parameterSets.add(new Object[] { jkActivation, validSessionId, expectInvokeNext,
-                                        enableIgnore, queryString, secureRequest, secureSessionConfig });
+                                for (String leadingSlashes : leadingSlashesValues) {
+                                    for (Boolean sessionIdInUri : booleans) {
+                                        parameterSets.add(new Object[] { jkActivation, validSessionId,
+                                                expectInvokeNext, enableIgnore, queryString, secureRequest,
+                                                secureSessionConfig, leadingSlashes, sessionIdInUri });
+                                    }
+                                }
                             }
                         }
                     }
@@ -93,6 +99,12 @@ public class TestLoadBalancerDrainingValve {
 
     @Parameter(6)
     public boolean secureSessionConfig;
+
+    @Parameter(7)
+    public String leadingSlashes;
+
+    @Parameter(8)
+    public boolean sessionIdInUri;
 
 
     @Test
@@ -140,7 +152,12 @@ public class TestLoadBalancerDrainingValve {
             cookies.add(cookie);
 
             EasyMock.expect(request.getRequestedSessionId()).andStubReturn(sessionId);
-            EasyMock.expect(request.getRequestURI()).andStubReturn(requestURI);
+            String rawRequestURI = leadingSlashes + requestURI;
+            if (sessionIdInUri) {
+                // e.g. /;JSESSIONID=cafebabe//evil.com must not become a protocol relative redirect
+                rawRequestURI = "/;" + sessionCookieName + "=" + sessionId + rawRequestURI;
+            }
+            EasyMock.expect(request.getRequestURI()).andStubReturn(rawRequestURI);
             EasyMock.expect(request.getCookies()).andStubReturn(cookies.toArray(new Cookie[0]));
             EasyMock.expect(request.getContext()).andStubReturn(ctx);
             EasyMock.expect(ctx.getSessionCookieName()).andStubReturn(sessionCookieName);
